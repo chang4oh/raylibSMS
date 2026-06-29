@@ -1,0 +1,169 @@
+cmake_minimum_required(VERSION 4.2)
+project(raylib_sample1)
+
+set(CMAKE_CXX_STANDARD 26)
+
+include(FetchContent)
+
+#################################################################################
+### RayLib Settings
+#################################################################################
+
+# Generate compile_commands.json
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+# set(PLATFORM SDL)
+
+# Dependencies
+set(RAYLIB_VERSION 6.0)
+find_package(raylib ${RAYLIB_VERSION} QUIET) # QUIET or REQUIRED
+if (NOT raylib_FOUND) # If there's none, fetch and build raylib
+    FetchContent_Declare(
+            raylib
+            DOWNLOAD_EXTRACT_TIMESTAMP OFF
+            URL https://github.com/raysan5/raylib/archive/refs/tags/${RAYLIB_VERSION}.tar.gz
+    )
+    FetchContent_GetProperties(raylib)
+    if (NOT raylib_POPULATED) # Have we downloaded raylib yet?
+        set(FETCHCONTENT_QUIET NO)
+        FetchContent_MakeAvailable(raylib)
+    endif()
+endif()
+
+#################################################################################
+### Imgui Settings
+#################################################################################
+
+set(IMGUI_VERSION v1.92.8-docking)
+find_package(imgui QUIET) # QUIET or REQUIRED
+if (NOT imgui_FOUND) # If there's none, fetch and build imgui
+    FetchContent_Declare(
+            imgui
+            DOWNLOAD_EXTRACT_TIMESTAMP OFF
+            URL https://github.com/ocornut/imgui/archive/refs/tags/${IMGUI_VERSION}.tar.gz
+    )
+    FetchContent_GetProperties(imgui)
+    if (NOT imgui_POPULATED) # Have we downloaded imgui yet?
+        set(FETCHCONTENT_QUIET NO)
+        FetchContent_MakeAvailable(imgui)
+    endif()
+endif()
+
+#FetchContent_Declare(
+#        imgui
+#        GIT_REPOSITORY https://github.com/ocornut/imgui.git
+#        GIT_TAG        master # Recommend 'docking' branch or 'master'
+#)
+#FetchContent_GetProperties(imgui)
+#if (NOT imgui_POPULATED) # Have we downloaded imgui yet?
+#    set(FETCHCONTENT_QUIET NO)
+#    FetchContent_MakeAvailable(imgui)
+#endif()
+
+#################################################################################
+### rlImGui Settings
+#################################################################################
+
+set(RLIMGUI_VERSION Raylib_6_0)
+find_package(rlimgui QUIET) # QUIET or REQUIRED
+if (NOT rlimgui_FOUND) # If there's none, fetch and build rlimgui
+    FetchContent_Declare(
+            rlimgui
+            DOWNLOAD_EXTRACT_TIMESTAMP OFF
+            URL https://github.com/raylib-extras/rlImGui/archive/refs/tags/${RLIMGUI_VERSION}.tar.gz
+    )
+    FetchContent_GetProperties(rlimgui)
+    if (NOT rlimgui_POPULATED) # Have we downloaded rlimgui yet?
+        set(FETCHCONTENT_QUIET NO)
+        FetchContent_MakeAvailable(rlimgui)
+    endif()
+endif()
+
+#FetchContent_Declare(
+#        rlimgui
+#        GIT_REPOSITORY https://github.com/raylib-extras/rlImGui.git
+#        GIT_TAG        main # Recommend 'docking' branch or 'master'
+#)
+#FetchContent_GetProperties(rlimgui)
+#if (NOT rlimgui_POPULATED) # Have we downloaded imgui yet?
+#    set(FETCHCONTENT_QUIET NO)
+#    FetchContent_MakeAvailable(rlimgui)
+#endif()
+
+#-----------------------------------------------------------------------------
+# Create an Internal Static Library for ImGui + rlImGui
+# Since ImGui and rlImGui do not ship with built-in CMake targets,
+# we compile their source files manually into a helper target.
+#-----------------------------------------------------------------------------
+
+add_library(imgui_raylib STATIC
+        # Core ImGui Files
+        ${imgui_SOURCE_DIR}/imgui.cpp
+        ${imgui_SOURCE_DIR}/imgui_demo.cpp
+        ${imgui_SOURCE_DIR}/imgui_draw.cpp
+        ${imgui_SOURCE_DIR}/imgui_tables.cpp
+        ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+        # rlImGui Integration File
+        ${rlimgui_SOURCE_DIR}/rlImGui.cpp
+)
+
+# Set include paths for the ImGui library target
+target_include_directories(imgui_raylib PUBLIC
+        ${imgui_SOURCE_DIR}
+        ${rlimgui_SOURCE_DIR}
+)
+
+# Link the ImGui target with Raylib
+target_link_libraries(imgui_raylib PUBLIC raylib)
+
+
+#################################################################################
+### Assets/Resources
+#################################################################################
+
+# Define the source (absolute path to your actual assets)
+set(ASSET_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/resources")
+
+# Define the destination (where your executable expects the assets)
+set(ASSET_DESTINATION "${CMAKE_CURRENT_BINARY_DIR}")
+
+# Copy the resources folder to the build directory during configuration
+if(EXISTS "${ASSET_SOURCE}")
+    file(COPY "${ASSET_SOURCE}" DESTINATION "${ASSET_DESTINATION}")
+endif()
+#################################################################################
+### Project Settings
+#################################################################################
+
+#add_executable(${PROJECT_NAME} main.cpp)
+add_executable(${PROJECT_NAME} main1.cpp
+        settings.h
+        text_input_box.cpp)
+#set(raylib_VERBOSE 1)
+target_link_libraries(${PROJECT_NAME} imgui_raylib)
+
+# target_sources(${PROJECT_NAME}
+#     PRIVATE
+#         asset_browser.cpp
+#         imgui_utils.cpp
+#         item_views.cpp
+#     PUBLIC FILE_SET HEADERS
+#         BASE_DIRS .
+#         FILES
+#             asset_browser.h
+#             imgui_utils.h
+#             item_view.h
+# )
+
+# Web Configurations
+if (${PLATFORM} STREQUAL "Web")
+    set_target_properties(${PROJECT_NAME} PROPERTIES SUFFIX ".html") # Tell Emscripten to build an example.html file.
+    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -s USE_GLFW=3 -s ASSERTIONS=1 -s WASM=1 -s ASYNCIFY -s GL_ENABLE_GET_PROC_ADDRESS=1")
+endif()
+
+# Checks if OSX and links appropriate frameworks (Only required on MacOS)
+if (APPLE)
+    target_link_libraries(${PROJECT_NAME} "-framework IOKit")
+    target_link_libraries(${PROJECT_NAME} "-framework Cocoa")
+    target_link_libraries(${PROJECT_NAME} "-framework OpenGL")
+endif()
