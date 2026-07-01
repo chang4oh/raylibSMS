@@ -48,7 +48,7 @@ int main(int argc, char* argv[]) {
     // Define transforms to be uploaded to GPU for instances
     Matrix *transforms = (Matrix *)RL_CALLOC(MAX_INSTANCES, sizeof(Matrix));   // Pre-multiplied transformations passed to rlgl
 
-    // Translate and rotate cubes randomly
+    //Translate and rotate cubes randomly
     for (int i = 0; i < MAX_INSTANCES; i++)
     {
         Matrix translation = MatrixTranslate((float)GetRandomValue(-50, 50), (float)GetRandomValue(-50, 50), (float)GetRandomValue(-50, 50));
@@ -86,7 +86,7 @@ int main(int argc, char* argv[]) {
     Material matDefault = LoadMaterialDefault();
     matDefault.maps[MATERIAL_MAP_DIFFUSE].color = BLUE;
 
-    SetTargetFPS(60);                   // Set our game to run at 60 frames-per-second
+    // SetTargetFPS(60);                   // Set our game to run at 60 frames-per-second
 
     rlImGuiSetup(true);
 
@@ -106,38 +106,38 @@ int main(int argc, char* argv[]) {
 
         BeginDrawing();
 
-            ClearBackground(RAYWHITE);
+        ClearBackground(RAYWHITE);
 
-            BeginMode3D(camera);
+        BeginMode3D(camera);
 
-                // Draw cube mesh with default material (BLUE)
-                // DrawMesh(cube, matDefault, MatrixTranslate(-10.0f, 0.0f, 0.0f));
+        // Draw cube mesh with default material (BLUE)
+        // DrawMesh(cube, matDefault, MatrixTranslate(-10.0f, 0.0f, 0.0f));
 
-                // Draw meshes instanced using material containing instancing shader (RED + lighting),
-                // transforms[] for the instances should be provided, they are dynamically
-                // updated in GPU every frame, so we can animate the different mesh instances
-                DrawMeshInstanced(cube, matInstances, transforms, MAX_INSTANCES);
+        // Draw meshes instanced using material containing instancing shader (RED + lighting),
+        // transforms[] for the instances should be provided, they are dynamically
+        // updated in GPU every frame, so we can animate the different mesh instances
+        DrawMeshInstanced(cube, matInstances, transforms, MAX_INSTANCES);
 
-                // Draw cube mesh with default material (BLUE)
-                // DrawMesh(cube, matDefault, MatrixTranslate(10.0f, 0.0f, 0.0f));
+        // Draw cube mesh with default material (BLUE)
+        // DrawMesh(cube, matDefault, MatrixTranslate(10.0f, 0.0f, 0.0f));
 
-            EndMode3D();
+        EndMode3D();
 
-            DrawFPS(10, 30);
+        DrawFPS(10, 30);
 
-            // --- imgui begin ---
-            rlImGuiBegin();
-            if (ImGui::BeginMainMenuBar()) {
-                if (ImGui::BeginMenu("File")) {
-                    if (ImGui::MenuItem("Quit")) {
-                        isQuit = true;
-                    }
-                    ImGui::EndMenu();
+        // --- imgui begin ---
+        rlImGuiBegin();
+        if (ImGui::BeginMainMenuBar()) {
+            if (ImGui::BeginMenu("File")) {
+                if (ImGui::MenuItem("Quit")) {
+                    isQuit = true;
                 }
-                ImGui::EndMainMenuBar();
+                ImGui::EndMenu();
             }
-            rlImGuiEnd();
-            // --- imgui end ---
+            ImGui::EndMainMenuBar();
+        }
+        rlImGuiEnd();
+        // --- imgui end ---
 
         EndDrawing();
 
@@ -146,7 +146,19 @@ int main(int argc, char* argv[]) {
             Matrix translation = MatrixTranslate((float)GetRandomValue(-1, 1), (float)GetRandomValue(-1, 1), (float)GetRandomValue(-1, 1));
             transforms[i] = MatrixMultiply(transforms[i], translation);
         }
-
+        // OR do grid
+        //
+        // for (int i = 0; i < MAX_INSTANCES; i++) {
+        //     int x = i % 20;   // column (0–19), resets every 20
+        //     int z = i / 20;   // row (0–49 for 1000 instances)
+        //     int y = i % 20;   // height (same pattern as x — a quirky choice)
+        //
+        //     transforms[i] = MatrixTranslate(
+        //         x * 2.0f,                      // spaced 2 units apart on X
+        //         1.0f,     // random Y jitter per frame
+        //         z * 2.0f                       // spaced 2 units apart on Z
+        //     );
+        // }
 
     }
 

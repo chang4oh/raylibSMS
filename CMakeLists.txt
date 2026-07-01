@@ -19,6 +19,7 @@ set(ROOT_SOURCES
         main
         SMS
         text_input_box
+        tutorial
 )
 
 # ── ImGui + rlImGui ───────────────────────────────────────────

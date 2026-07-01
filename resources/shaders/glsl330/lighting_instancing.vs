@@ -1,22 +1,22 @@
 #version 330
 
 // Input vertex attributes
-in vec3 vertexPosition;
-in vec2 vertexTexCoord;
-in vec3 vertexNormal;
-//in vec4 vertexColor;      // Not required
+in vec3 vertexPosition;           // Per-vertex position (x, y, z)
+in vec2 vertexTexCoord;           // Per-vertex UV coordinates for texture sampling
+in vec3 vertexNormal;             // Per-vertex normal used for lighting
+//in vec4 vertexColor;            // Not required here; vertex colors are unused
 
-in mat4 instanceTransform;
+in mat4 instanceTransform;        // Per-instance transform matrix (instancing)
 
 // Input uniform values
-uniform mat4 mvp;
-uniform mat4 matNormal;
+uniform mat4 mvp;                 // Model-View-Projection matrix
+uniform mat4 matNormal;           // Matrix used to transform normals correctly
 
 // Output vertex attributes (to fragment shader)
-out vec3 fragPosition;
-out vec2 fragTexCoord;
-out vec4 fragColor;
-out vec3 fragNormal;
+out vec3 fragPosition;            // Transformed position passed to fragment shader
+out vec2 fragTexCoord;            // UV coordinates passed through unchanged
+out vec4 fragColor;               // White color used as a default tint source
+out vec3 fragNormal;              // Transformed normal passed to fragment shader
 
 // NOTE: Add your custom variables here
 
