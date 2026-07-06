@@ -7,40 +7,6 @@
 #include "imgui.h"
 #include <math.h>
 
-// ─── Wireframe Sphere ────────────────────────────────────────────────────────
-void DrawWireframeSphere(Vector3 center, float radius, int rings, int slices, Color color) {
-    // Latitude rings
-    for (int i = 1; i < rings; i++) {
-        float pitch = ((float)i / rings) * PI - PI / 2.0f;
-        float y     = center.y + radius * sinf(pitch);
-        float r     = radius   * cosf(pitch);
-        for (int j = 0; j < slices; j++) {
-            float a0 = ((float)j       / slices) * 2.0f * PI;
-            float a1 = ((float)(j + 1) / slices) * 2.0f * PI;
-            DrawLine3D(
-                { center.x + r * cosf(a0), y, center.z + r * sinf(a0) },
-                { center.x + r * cosf(a1), y, center.z + r * sinf(a1) },
-                color
-            );
-        }
-    }
-    // Longitude slices
-    for (int j = 0; j < slices; j++) {
-        float angle = ((float)j / slices) * 2.0f * PI;
-        float cosA  = cosf(angle);
-        float sinA  = sinf(angle);
-        for (int i = 0; i < rings; i++) {
-            float p0 = ((float)i       / rings) * PI - PI / 2.0f;
-            float p1 = ((float)(i + 1) / rings) * PI - PI / 2.0f;
-            DrawLine3D(
-                { center.x + radius * cosf(p0) * cosA, center.y + radius * sinf(p0), center.z + radius * cosf(p0) * sinA },
-                { center.x + radius * cosf(p1) * cosA, center.y + radius * sinf(p1), center.z + radius * cosf(p1) * sinA },
-                color
-            );
-        }
-    }
-}
-
 int main()
 {
     std::cout << "Dear ImGui Version: " << ImGui::GetVersion() << std::endl;
@@ -78,17 +44,15 @@ int main()
     float outerDiameter = 1.5f;
 
     // ─── Display Plane ───────────────────────────────────────────────────────────
-    float planeCellSize = 1.5f;   // size of each cell in meters (matches ground grid default)
+    float planeCellSize = 1.5f;
     int   planeCellsX   = 5;
     int   planeCellsZ   = 5;
     float planePosX     = 0.0f;
     float planePosY     = 0.0f;
     float planePosZ     = 0.0f;
-    float planeRotation = 0.0f;
-
-    // Total size is always derived — never set manually
-    // float planeWidth = planeCellsX * planeCellSize;  ← auto
-    // float planeDepth = planeCellsZ * planeCellSize;  ← auto
+    float planeRotationX = 0.0f;
+    float planeRotationY = 0.0f;
+    float planeRotationZ = 0.0f;
 
     // ─── Main loop ───────────────────────────────────────────────────────────
     bool isQuit = false;
@@ -144,13 +108,15 @@ int main()
             // ── Display plane + drones ────────────────────────────────────
             rlPushMatrix();
             rlTranslatef(planePosX, planePosY, planePosZ);
-            rlRotatef(planeRotation, 0, 1, 0);
+            rlRotatef(planeRotationX, 1, 0, 0);
+            rlRotatef(planeRotationY, 0, 1, 0);
+            rlRotatef(planeRotationZ, 0, 0, 1);
 
-            // Derived from cell count × cell size — always exact
             float planeWidth = planeCellsX * planeCellSize;
             float planeDepth = planeCellsZ * planeCellSize;
             float pStartX    = -planeWidth / 2.0f;
             float pStartZ    = -planeDepth / 2.0f;
+            float halfCell   =  planeCellSize * 0.5f;
 
             // Grid lines
             for (int i = 0; i <= planeCellsX; i++) {
@@ -162,17 +128,16 @@ int main()
                 DrawLine3D({ pStartX, 0, z }, { pStartX + planeWidth, 0, z }, BLUE);
             }
 
-            // Drones — cell center is always start + col*size + size/2
-            float halfCell = planeCellSize * 0.5f;
+            // Drones
             for (int row = 0; row < planeCellsZ; row++) {
                 for (int col = 0; col < planeCellsX; col++) {
                     Vector3 pos = {
-                        pStartX + col * planeCellSize + halfCell,   // exact cell center X
-                        innerDiameter / 2.0f,                       // sit on plane surface
-                        pStartZ + row * planeCellSize + halfCell    // exact cell center Z
+                        pStartX + col * planeCellSize + halfCell,
+                        innerDiameter / 2.0f,
+                        pStartZ + row * planeCellSize + halfCell
                     };
                     DrawSphere(pos, innerDiameter / 2.0f, RED);
-                    DrawWireframeSphere(pos, outerDiameter / 2.0f, 8, 12, WHITE);
+                    DrawSphereWires(pos, outerDiameter / 2.0f, 8, 12, WHITE);
                 }
             }
             rlPopMatrix();
@@ -215,10 +180,10 @@ int main()
 
             // ── Ground grid ───────────────────────────────────────────────
             if (ImGui::CollapsingHeader("Ground Grid")) {
-                ImGui::DragFloat("Cell Width",  &cellWidth,  0.1f, 0.1f, 3.0f, "%.1f m");
-                ImGui::DragFloat("Cell Height", &cellHeight, 0.1f, 0.1f, 3.0f, "%.1f m");
-                ImGui::DragInt("Cells X", &gridCountX, 1, 1, 500);
-                ImGui::DragInt("Cells Z", &gridCountZ, 1, 1, 500);
+                ImGui::DragFloat("Cell Width",  &cellWidth,  0.1f, 0.1f, 10.0f, "%.1f m");
+                ImGui::DragFloat("Cell Height", &cellHeight, 0.1f, 0.1f, 10.0f, "%.1f m");
+                ImGui::DragInt("Cells X", &gridCountX, 1, 1, 200);
+                ImGui::DragInt("Cells Z", &gridCountZ, 1, 1, 200);
                 ImGui::Text("Total: %.1f m x %.1f m", gridCountX * cellWidth, gridCountZ * cellHeight);
             }
 
@@ -232,15 +197,17 @@ int main()
 
             // ── Display plane ─────────────────────────────────────────────
             if (ImGui::CollapsingHeader("Display Plane")) {
-                ImGui::DragFloat("Cell Size",      &planeCellSize, 0.1f,  0.5f, 10.0f, "%.1f m");
+                ImGui::DragFloat("Width",          &planeWidth,    0.5f, 1.0f,   100.0f, "%.1f m");
+                ImGui::DragFloat("Depth",          &planeDepth,    0.5f, 1.0f,   100.0f, "%.1f m");
+                ImGui::DragFloat("Position X",     &planePosX,     0.5f, 0.0f, 120.0f, "%.1f m");
+                ImGui::DragFloat("Position Y",     &planePosY,     0.5f,  0.0f,  120.0f, "%.1f m");
+                ImGui::DragFloat("Position Z",     &planePosZ,     0.5f, 0.0f, 120.0f, "%.1f m");
+                ImGui::DragFloat("Rotation X",     &planeRotationX, 5.0f, 0.0f, 360.0f, "%.1f deg");
+                ImGui::DragFloat("Rotation Y",     &planeRotationY, 5.0f, 0.0f, 360.0f, "%.1f deg");
+                ImGui::DragFloat("Rotation Z",     &planeRotationZ, 5.0f, 0.0f, 360.0f, "%.1f deg");
                 ImGui::DragInt("Drone Columns",    &planeCellsX,   1, 1, 50);
                 ImGui::DragInt("Drone Rows",       &planeCellsZ,   1, 1, 50);
-                ImGui::DragFloat("Position X",     &planePosX,     0.5f, -500.0f, 500.0f, "%.1f m");
-                ImGui::DragFloat("Position Y",     &planePosY,     0.1f,  0.0f,  100.0f, "%.1f m");
-                ImGui::DragFloat("Position Z",     &planePosZ,     0.5f, -500.0f, 500.0f, "%.1f m");
-                ImGui::DragFloat("Rotation Y",     &planeRotation, 1.0f, -180.0f, 180.0f, "%.1f deg");
                 ImGui::Spacing();
-                ImGui::Text("Plane size: %.1f m x %.1f m", planeCellsX * planeCellSize, planeCellsZ * planeCellSize);
                 ImGui::Text("Drones: %d total", planeCellsX * planeCellsZ);
             }
         }

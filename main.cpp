@@ -1,175 +1,169 @@
-// #include <print>
-#include <iostream>
-
 #include "raylib.h"
 #include "raymath.h"
-#include "imgui.h"
+#include "rlgl.h"
+#include "CustomCamera.h"
 #include "rlImGui.h"
+#include "imgui.h"
 
-#define RLIGHTS_IMPLEMENTATION
-#include "rlights.h"
+// Number of cube instances drawn in a single instanced draw call.
+#define MAX_INSTANCES 10000
 
-#include <stdlib.h>         // Required for: calloc(), free()
+// Vertex shader:
+// - receives each cube's local vertex position
+// - receives per-instance transform from DrawMeshInstanced
+// - receives our custom per-instance color attribute
+// - outputs the final clip-space position and color
+const char *instancingVertexShader =
+    "#version 330\n"
+    "in vec3 vertexPosition;\n"
+    "in mat4 instanceTransform;\n"
+    "in vec4 instanceColor;\n"
+    "uniform mat4 matView;\n"
+    "uniform mat4 matProjection;\n"
+    "out vec4 fragColor;\n"
+    "void main()\n"
+    "{\n"
+    "    fragColor = instanceColor;\n"
+    "    gl_Position = matProjection * matView * instanceTransform * vec4(vertexPosition, 1.0);\n"
+    "}\n";
 
-// #if defined(PLATFORM_DESKTOP)
-     #define GLSL_VERSION            330
-// #else   // PLATFORM_ANDROID, PLATFORM_WEB
-//     #define GLSL_VERSION            100
-// #endif
+// Fragment shader:
+// just outputs the interpolated per-instance color.
+const char *instancingFragmentShader =
+    "#version 330\n"
+    "in vec4 fragColor;\n"
+    "out vec4 finalColor;\n"
+    "void main()\n"
+    "{\n"
+    "    finalColor = fragColor;\n"
+    "}\n";
 
-// #define MAX_INSTANCES  10000
-#define MAX_INSTANCES  1000
-
-//------------------------------------------------------------------------------------
-// Program main entry point
-//------------------------------------------------------------------------------------
-
-int main(int argc, char* argv[]) {
-    constexpr int screenWidth = 800;
-    constexpr int screenHeight = 450;
-
-    // do not set the FLAG_WINDOW_HIGHDPI flag, that scales a low res framebuffer up to the native resolution.
-    // use the native resolution and scale your geometry.
+int main(void)
+{
+    // Window flags for smoother rendering and resize support.
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT | FLAG_WINDOW_RESIZABLE);
-    InitWindow(screenWidth, screenHeight, "raylib [shaders] example - mesh instancing");
 
-    // Define the camera to look into our 3d world
-    Camera camera = { 0 };
-    camera.position = (Vector3){ -125.0f, 125.0f, -125.0f };    // Camera position
-    camera.target = (Vector3){ 0.0f, 0.0f, 0.0f };              // Camera looking at point
-    camera.up = (Vector3){ 0.0f, 1.0f, 0.0f };                  // Camera up vector (rotation towards target)
-    camera.fovy = 45.0f;                                        // Camera field-of-view Y
-    camera.projection = CAMERA_PERSPECTIVE;                     // Camera projection type
+    const int screenWidth = 800;
+    const int screenHeight = 450;
+    InitWindow(screenWidth, screenHeight, "Raylib - 10,000 Instanced Cubes");
+    SetTargetFPS(60);
 
-    // Define mesh to be instanced
-    Mesh cube = GenMeshCube(1.0f, 1.0f, 1.0f);
-    // Mesh cube = GenMeshTorus(10,10,10,10);
+    // Initialize Dear ImGui integration.
+    rlImGuiSetup(true);
+    ImGuiIO &io = ImGui::GetIO();
+    io.FontGlobalScale = 2.0f;
+    ImGui::GetStyle().ScaleAllSizes(2.0f);
 
-    // Define transforms to be uploaded to GPU for instances
-    Matrix *transforms = (Matrix *)RL_CALLOC(MAX_INSTANCES, sizeof(Matrix));   // Pre-multiplied transformations passed to rlgl
+    // Base raylib camera used by BeginMode3D.
+    Camera3D camera = {};
+    camera.position = (Vector3){ 60.0f, 40.0f, 60.0f };
+    camera.target = (Vector3){ 0.0f, 0.0f, 0.0f };
+    camera.up = (Vector3){ 0.0f, 1.0f, 0.0f };
+    camera.fovy = 45.0f;
+    camera.projection = CAMERA_PERSPECTIVE;
 
-    //Translate and rotate cubes randomly
+    // Higher-level controller that manages mouse look and movement behavior.
+    CustomCamera customCam = CustomCameraInit(camera);
+
+    // Allocate per-instance transforms and per-instance colors.
+    Matrix *transforms = (Matrix *)MemAlloc(MAX_INSTANCES * sizeof(Matrix));
+    float *colors = (float *)MemAlloc(MAX_INSTANCES * 4 * sizeof(float));
+
+    // Randomly distribute cubes in space and assign initial colors.
     for (int i = 0; i < MAX_INSTANCES; i++)
     {
-        Matrix translation = MatrixTranslate((float)GetRandomValue(-50, 50), (float)GetRandomValue(-50, 50), (float)GetRandomValue(-50, 50));
-        Vector3 axis = Vector3Normalize((Vector3){ (float)GetRandomValue(0, 360), (float)GetRandomValue(0, 360), (float)GetRandomValue(0, 360) });
-        float angle = (float)GetRandomValue(0, 180)*DEG2RAD;
-        Matrix rotation = MatrixRotate(axis, angle);
+        float x = (float)GetRandomValue(-40, 40);
+        float y = (float)GetRandomValue(-40, 40);
+        float z = (float)GetRandomValue(-40, 40);
 
-        transforms[i] = MatrixMultiply(rotation, translation);
+        transforms[i] = MatrixTranslate(x, y, z);
+
+        colors[i * 4 + 0] = GetRandomValue(50, 255) / 255.0f;
+        colors[i * 4 + 1] = GetRandomValue(50, 255) / 255.0f;
+        colors[i * 4 + 2] = GetRandomValue(50, 255) / 255.0f;
+        colors[i * 4 + 3] = 1.0f;
     }
 
-    // Load lighting shader
-    Shader shader = LoadShader(TextFormat("resources/shaders/glsl%i/lighting_instancing.vs", GLSL_VERSION),
-                               TextFormat("resources/shaders/glsl%i/lighting.fs", GLSL_VERSION));
-    // Get shader locations
-    shader.locs[SHADER_LOC_MATRIX_MVP] = GetShaderLocation(shader, "mvp");
-    shader.locs[SHADER_LOC_VECTOR_VIEW] = GetShaderLocation(shader, "viewPos");
+    // One cube mesh reused for all instances.
+    Mesh cubeMesh = GenMeshCube(1.0f, 1.0f, 1.0f);
+    Material material = LoadMaterialDefault();
 
-    // Set shader value: ambient light level
-    int ambientLoc = GetShaderLocation(shader, "ambient");
-    float ambientColor[4] = { 0.2f, 0.2f, 0.2f, 1.0f };
-    SetShaderValue(shader, ambientLoc, ambientColor, SHADER_UNIFORM_VEC4);
-    // Create one light
-    CreateLight(LIGHT_DIRECTIONAL, (Vector3){ 50.0f, 50.0f, 0.0f }, Vector3Zero(), WHITE, shader);
+    // Replace the default shader with our instancing-aware shader pair.
+    material.shader = LoadShaderFromMemory(instancingVertexShader, instancingFragmentShader);
 
-    // NOTE: We are assigning the intancing shader to material.shader
-    // to be used on mesh drawing with DrawMeshInstanced()
-    Material matInstances = LoadMaterialDefault();
-    matInstances.shader = shader;
-    // matInstances.maps[MATERIAL_MAP_DIFFUSE].color = RED;
-    matInstances.maps[MATERIAL_MAP_DIFFUSE].color = DARKPURPLE;
+    // Query the custom vertex attribute location for instanceColor.
+    int colorLoc = GetShaderLocationAttrib(material.shader, "instanceColor");
 
-    // Load default material (using raylib intenral default shader) for non-instanced mesh drawing
-    // WARNING: Default shader enables vertex color attribute BUT GenMeshCube() does not generate vertex colors, so,
-    // when drawing the color attribute is disabled and a default color value is provided as input for thevertex attribute
-    Material matDefault = LoadMaterialDefault();
-    matDefault.maps[MATERIAL_MAP_DIFFUSE].color = BLUE;
+    // Upload the color array as a dynamic GPU vertex buffer.
+    unsigned int colorVboId = rlLoadVertexBuffer(colors, MAX_INSTANCES * 4 * sizeof(float), true);
 
-    // SetTargetFPS(60);                   // Set our game to run at 60 frames-per-second
+    // Bind our custom color VBO to the mesh VAO as a per-instance attribute.
+    rlEnableVertexArray(cubeMesh.vaoId);
+    rlEnableVertexBuffer(colorVboId);
+    rlSetVertexAttribute(colorLoc, 4, RL_FLOAT, 0, 0, 0);
+    rlEnableVertexAttribute(colorLoc);
+    rlSetVertexAttributeDivisor(colorLoc, 1);
+    rlDisableVertexBuffer();
+    rlDisableVertexArray();
 
-    rlImGuiSetup(true);
+    float colorUpdateTimer = 0.0f;
+    const float colorUpdateInterval = 0.1f;
 
-    bool isQuit = false;
-
-    //----------------------------------------------------------------------------------
-    // Main game loop
-    //----------------------------------------------------------------------------------
-
-    while (!WindowShouldClose() && !isQuit)        // Detect window close button or ESC key
+    while (!WindowShouldClose())
     {
-        UpdateCamera(&camera, CAMERA_ORBITAL);
+        float dt = GetFrameTime();
+        colorUpdateTimer += dt;
 
-        // Update the light shader with the camera view position
-        float cameraPos[3] = { camera.position.x, camera.position.y, camera.position.z };
-        SetShaderValue(shader, shader.locs[SHADER_LOC_VECTOR_VIEW], cameraPos, SHADER_UNIFORM_VEC3);
+        // Update custom controller, which writes new view data into camera.
+        CustomCameraUpdate(&customCam, &camera, dt);
+
+        // Periodically randomize colors and push them to the GPU buffer.
+        if (colorUpdateTimer >= colorUpdateInterval)
+        {
+            for (int i = 0; i < MAX_INSTANCES; i++)
+            {
+                colors[i * 4 + 0] = GetRandomValue(50, 255) / 255.0f;
+                colors[i * 4 + 1] = GetRandomValue(50, 255) / 255.0f;
+                colors[i * 4 + 2] = GetRandomValue(50, 255) / 255.0f;
+                colors[i * 4 + 3] = 1.0f;
+            }
+
+            rlUpdateVertexBuffer(colorVboId, colors, MAX_INSTANCES * 4 * sizeof(float), 0);
+            colorUpdateTimer = 0.0f;
+        }
 
         BeginDrawing();
-
         ClearBackground(RAYWHITE);
 
+        // Render the 3D scene.
         BeginMode3D(camera);
-
-        // Draw cube mesh with default material (BLUE)
-        // DrawMesh(cube, matDefault, MatrixTranslate(-10.0f, 0.0f, 0.0f));
-
-        // Draw meshes instanced using material containing instancing shader (RED + lighting),
-        // transforms[] for the instances should be provided, they are dynamically
-        // updated in GPU every frame, so we can animate the different mesh instances
-        DrawMeshInstanced(cube, matInstances, transforms, MAX_INSTANCES);
-
-        // Draw cube mesh with default material (BLUE)
-        // DrawMesh(cube, matDefault, MatrixTranslate(10.0f, 0.0f, 0.0f));
-
+        DrawGrid(20, 5.0f);
+        DrawMeshInstanced(cubeMesh, material, transforms, MAX_INSTANCES);
         EndMode3D();
 
-        DrawFPS(10, 30);
+        // Overlay debug text and controls.
+        DrawFPS(10, 10);
+        DrawText("Hold RMB to rotate, release RMB for free cursor", 10, 40, 20, DARKGRAY);
+        DrawText("TAB switch mode | Editor: ground move | Fly: camera-direction move", 10, 65, 20, GRAY);
 
-        // --- imgui begin ---
         rlImGuiBegin();
-        if (ImGui::BeginMainMenuBar()) {
-            if (ImGui::BeginMenu("File")) {
-                if (ImGui::MenuItem("Quit")) {
-                    isQuit = true;
-                }
-                ImGui::EndMenu();
-            }
-            ImGui::EndMainMenuBar();
-        }
+        CustomCameraDrawImGuiControls(&customCam, &camera);
         rlImGuiEnd();
-        // --- imgui end ---
 
         EndDrawing();
-
-        // move boxes randomly.
-        for (int i = 0; i < MAX_INSTANCES; i++) {
-            Matrix translation = MatrixTranslate((float)GetRandomValue(-1, 1), (float)GetRandomValue(-1, 1), (float)GetRandomValue(-1, 1));
-            transforms[i] = MatrixMultiply(transforms[i], translation);
-        }
-        // OR do grid
-        //
-        // for (int i = 0; i < MAX_INSTANCES; i++) {
-        //     int x = i % 20;   // column (0–19), resets every 20
-        //     int z = i / 20;   // row (0–49 for 1000 instances)
-        //     int y = i % 20;   // height (same pattern as x — a quirky choice)
-        //
-        //     transforms[i] = MatrixTranslate(
-        //         x * 2.0f,                      // spaced 2 units apart on X
-        //         1.0f,     // random Y jitter per frame
-        //         z * 2.0f                       // spaced 2 units apart on Z
-        //     );
-        // }
-
     }
 
-    //--------------------------------------------------------------------------------------
-    // De-Initialization
-    //--------------------------------------------------------------------------------------
-    rlImGuiShutdown();
-    RL_FREE(transforms);    // Free transforms
+    // Make sure the OS cursor is restored before exiting.
+    EnableCursor();
 
-    CloseWindow();          // Close window and OpenGL context
+    // Cleanup GPU and heap resources.
+    rlImGuiShutdown();
+    rlUnloadVertexBuffer(colorVboId);
+    UnloadMaterial(material);
+    UnloadMesh(cubeMesh);
+    MemFree(transforms);
+    MemFree(colors);
+    CloseWindow();
 
     return 0;
 }
-

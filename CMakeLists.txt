@@ -18,8 +18,8 @@ target_link_libraries(raylib INTERFACE winmm gdi32 opengl32)
 set(ROOT_SOURCES
         main
         SMS
-        text_input_box
         tutorial
+        maindrawcube
 )
 
 # ── ImGui + rlImGui ───────────────────────────────────────────
@@ -37,7 +37,7 @@ set(IMGUI_SOURCES
 
 # ── Build root-level executables ──────────────────────────────
 foreach(CHAPTER ${ROOT_SOURCES})    # loops over ROOT_SOURCES
-    add_executable(${CHAPTER} ${CHAPTER}.cpp)   # each ROOT_SOURCES have its own .exe
+    add_executable(${CHAPTER} ${CHAPTER}.cpp Customcamera.cpp)   # each ROOT_SOURCES have its own .exe
     # private means build only this target (ROOT_SOURCES)
     # links raylib.a into .exe (executable)
     target_link_libraries(${CHAPTER} PRIVATE raylib)
