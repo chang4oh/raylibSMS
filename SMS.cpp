@@ -1,226 +1,169 @@
 #include "raylib.h"
-#include "settings.h"
+#include "raymath.h"
 #include "rlgl.h"
-#include <string>
-#include <iostream>
+#include "CustomCamera.h"
 #include "rlImGui.h"
 #include "imgui.h"
-#include <math.h>
 
-int main()
+#define MAX_INSTANCES 10000
+
+const char *instancingVertexShader =
+    "#version 330\n"
+    "in vec3 vertexPosition;\n"
+    "in vec3 vertexNormal;\n"
+    "in mat4 instanceTransform;\n"
+    "in vec4 instanceColor;\n"
+    "uniform mat4 matView;\n"
+    "uniform mat4 matProjection;\n"
+    "out vec3 fragNormal;\n"
+    "out vec3 fragWorldPos;\n"
+    "out vec4 fragColor;\n"
+    "void main()\n"
+    "{\n"
+    "    vec4 worldPos = instanceTransform * vec4(vertexPosition, 1.0);\n"
+    "    fragWorldPos = worldPos.xyz;\n"
+    "    fragNormal = normalize(mat3(instanceTransform) * vertexNormal);\n"
+    "    fragColor = instanceColor;\n"
+    "    gl_Position = matProjection * matView * worldPos;\n"
+    "}\n";
+
+const char *instancingFragmentShader =
+    "#version 330\n"
+    "in vec3 fragNormal;\n"
+    "in vec3 fragWorldPos;\n"
+    "in vec4 fragColor;\n"
+    "uniform vec3 lightPos;\n"
+    "uniform vec4 lightColor;\n"
+    "uniform vec4 ambient;\n"
+    "out vec4 finalColor;\n"
+    "void main()\n"
+    "{\n"
+    "    vec3 N = normalize(fragNormal);\n"
+    "    vec3 L = normalize(lightPos - fragWorldPos);\n"
+    "    float diff = max(dot(N, L), 0.0);\n"
+    "    float hemi = N.y * 0.5 + 0.5;\n"
+    "    vec3 lighting = ambient.rgb + lightColor.rgb * max(diff, hemi * 0.35);\n"
+    "    finalColor = vec4(fragColor.rgb * clamp(lighting, 0.0, 1.0), fragColor.a);\n"
+    "}\n";
+
+int main(void)
 {
-    std::cout << "Dear ImGui Version: " << ImGui::GetVersion() << std::endl;
-
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT | FLAG_WINDOW_RESIZABLE);
-    InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, WINDOW_TITLE.data());
-    rlImGuiSetup(true);
 
-    ImGuiIO& io = ImGui::GetIO();
+    const int screenWidth = 800;
+    const int screenHeight = 450;
+    InitWindow(screenWidth, screenHeight, "Raylib - 10,000 Lit Instanced Cubes");
+    SetTargetFPS(60);
+
+    rlImGuiSetup(true);
+    ImGuiIO &io = ImGui::GetIO();
     io.FontGlobalScale = 2.0f;
     ImGui::GetStyle().ScaleAllSizes(2.0f);
 
-    // ─── Assets ──────────────────────────────────────────────────────────────
-    Font myFont = LoadFont((std::string(FONTS_DIR) + "ASansrounded.ttf").c_str());
-
-    // ─── Camera ──────────────────────────────────────────────────────────────
-    Camera3D camera = { 0 };
-    camera.up         = { 0, 1, 0 };
-    camera.fovy       = 45.0f;
+    Camera3D camera = {};
+    camera.position = (Vector3){ 60.0f, 40.0f, 60.0f };
+    camera.target = (Vector3){ 0.0f, 0.0f, 0.0f };
+    camera.up = (Vector3){ 0.0f, 1.0f, 0.0f };
+    camera.fovy = 45.0f;
     camera.projection = CAMERA_PERSPECTIVE;
 
-    float orbitYaw    = 45.0f;
-    float orbitPitch  = 45.0f;
-    float orbitDist   = 200.0f;
-    Vector3 orbitTarget = { 0, 0, 0 };
+    CustomCamera customCam = CustomCameraInit(camera);
 
-    // ─── Ground Grid ─────────────────────────────────────────────────────────
-    float cellWidth  = 1.5f;
-    float cellHeight = 1.5f;
-    int   gridCountX = 50;
-    int   gridCountZ = 50;
+    Matrix *transforms = (Matrix *)MemAlloc(MAX_INSTANCES * sizeof(Matrix));
+    float *colors = (float *)MemAlloc(MAX_INSTANCES * 4 * sizeof(float));
 
-    // ─── Drone ───────────────────────────────────────────────────────────────
-    float innerDiameter = 0.5f;
-    float outerDiameter = 1.5f;
-
-    // ─── Display Plane ───────────────────────────────────────────────────────────
-    float planeCellSize = 1.5f;
-    int   planeCellsX   = 5;
-    int   planeCellsZ   = 5;
-    float planePosX     = 0.0f;
-    float planePosY     = 0.0f;
-    float planePosZ     = 0.0f;
-    float planeRotationX = 0.0f;
-    float planeRotationY = 0.0f;
-    float planeRotationZ = 0.0f;
-
-    // ─── Main loop ───────────────────────────────────────────────────────────
-    bool isQuit = false;
-    while (!WindowShouldClose() && !isQuit)
+    for (int i = 0; i < MAX_INSTANCES; i++)
     {
-        // ── Camera input (only when imgui doesn't want mouse) ─────────────
-        if (!ImGui::GetIO().WantCaptureMouse) {
-            if (IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) {
-                Vector2 delta = GetMouseDelta();
-                orbitYaw   += delta.x * 0.1f;
-                orbitPitch -= delta.y * 0.1f;
-                if (orbitPitch >  89.0f) orbitPitch =  89.0f;
-                if (orbitPitch <   1.0f) orbitPitch =   1.0f;
+        float x = (float)GetRandomValue(-40, 40);
+        float y = (float)GetRandomValue(-40, 40);
+        float z = (float)GetRandomValue(-40, 40);
+
+        transforms[i] = MatrixTranslate(x, y, z);
+        colors[i * 4 + 0] = GetRandomValue(80, 255) / 255.0f;
+        colors[i * 4 + 1] = GetRandomValue(80, 255) / 255.0f;
+        colors[i * 4 + 2] = GetRandomValue(80, 255) / 255.0f;
+        colors[i * 4 + 3] = 1.0f;
+    }
+
+    Mesh cubeMesh = GenMeshCube(1.0f, 1.0f, 1.0f);
+    Material material = LoadMaterialDefault();
+    material.shader = LoadShaderFromMemory(instancingVertexShader, instancingFragmentShader);
+
+    int colorLoc = GetShaderLocationAttrib(material.shader, "instanceColor");
+    int lightPosLoc = GetShaderLocation(material.shader, "lightPos");
+    int lightColorLoc = GetShaderLocation(material.shader, "lightColor");
+    int ambientLoc = GetShaderLocation(material.shader, "ambient");
+
+    unsigned int colorVboId = rlLoadVertexBuffer(colors, MAX_INSTANCES * 4 * sizeof(float), true);
+
+    rlEnableVertexArray(cubeMesh.vaoId);
+    rlEnableVertexBuffer(colorVboId);
+    rlSetVertexAttribute(colorLoc, 4, RL_FLOAT, 0, 0, 0);
+    rlEnableVertexAttribute(colorLoc);
+    rlSetVertexAttributeDivisor(colorLoc, 1);
+    rlDisableVertexBuffer();
+    rlDisableVertexArray();
+
+    Vector3 lightPos = { 30.0f, 40.0f, 30.0f };
+    float lightColor[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+    float ambient[4] = { 0.55f, 0.55f, 0.55f, 1.0f };
+
+    SetShaderValue(material.shader, lightColorLoc, lightColor, SHADER_UNIFORM_VEC4);
+    SetShaderValue(material.shader, ambientLoc, ambient, SHADER_UNIFORM_VEC4);
+
+    float colorUpdateTimer = 0.0f;
+    const float colorUpdateInterval = 0.1f;
+
+    while (!WindowShouldClose())
+    {
+        float dt = GetFrameTime();
+        colorUpdateTimer += dt;
+
+        CustomCameraUpdate(&customCam, &camera, dt);
+        SetShaderValue(material.shader, lightPosLoc, &lightPos.x, SHADER_UNIFORM_VEC3);
+
+        if (colorUpdateTimer >= colorUpdateInterval)
+        {
+            for (int i = 0; i < MAX_INSTANCES; i++)
+            {
+                colors[i * 4 + 0] = GetRandomValue(80, 255) / 255.0f;
+                colors[i * 4 + 1] = GetRandomValue(80, 255) / 255.0f;
+                colors[i * 4 + 2] = GetRandomValue(80, 255) / 255.0f;
+                colors[i * 4 + 3] = 1.0f;
             }
-            float scroll = GetMouseWheelMove();
-            orbitDist -= scroll * orbitDist * 0.1f;
-            if (orbitDist <    1.0f) orbitDist =    1.0f;
-            if (orbitDist > 1000.0f) orbitDist = 1000.0f;
+
+            rlUpdateVertexBuffer(colorVboId, colors, MAX_INSTANCES * 4 * sizeof(float), 0);
+            colorUpdateTimer = 0.0f;
         }
 
-        // ── Spherical → cartesian ─────────────────────────────────────────
-        float yawRad   = orbitYaw   * DEG2RAD;
-        float pitchRad = orbitPitch * DEG2RAD;
-        camera.position = Vector3{
-            orbitTarget.x + orbitDist * cosf(pitchRad) * sinf(yawRad),
-            orbitTarget.y + orbitDist * sinf(pitchRad),
-            orbitTarget.z + orbitDist * cosf(pitchRad) * cosf(yawRad)
-        };
-        camera.target = orbitTarget;
-
-        // ─────────────────────────────────────────────────────────────────────
         BeginDrawing();
-        ClearBackground(BG_COLOR);
+        ClearBackground(RAYWHITE);
 
         BeginMode3D(camera);
-
-            // ── Ground grid ───────────────────────────────────────────────
-            float totalWidth = gridCountX * cellWidth;
-            float totalDepth = gridCountZ * cellHeight;
-            float startX     = -totalWidth / 2.0f;
-            float startZ     = -totalDepth / 2.0f;
-
-            for (int i = 0; i <= gridCountX; i++) {
-                float x = startX + i * cellWidth;
-                DrawLine3D({ x, 0, startZ }, { x, 0, startZ + totalDepth }, GRAY);
-            }
-            for (int j = 0; j <= gridCountZ; j++) {
-                float z = startZ + j * cellHeight;
-                DrawLine3D({ startX, 0, z }, { startX + totalWidth, 0, z }, GRAY);
-            }
-            DrawPlane({ 0, -0.001f, 0 }, { totalWidth, totalDepth }, LIGHTGRAY);
-
-            // ── Display plane + drones ────────────────────────────────────
-            rlPushMatrix();
-            rlTranslatef(planePosX, planePosY, planePosZ);
-            rlRotatef(planeRotationX, 1, 0, 0);
-            rlRotatef(planeRotationY, 0, 1, 0);
-            rlRotatef(planeRotationZ, 0, 0, 1);
-
-            float planeWidth = planeCellsX * planeCellSize;
-            float planeDepth = planeCellsZ * planeCellSize;
-            float pStartX    = -planeWidth / 2.0f;
-            float pStartZ    = -planeDepth / 2.0f;
-            float halfCell   =  planeCellSize * 0.5f;
-
-            // Grid lines
-            for (int i = 0; i <= planeCellsX; i++) {
-                float x = pStartX + i * planeCellSize;
-                DrawLine3D({ x, 0, pStartZ }, { x, 0, pStartZ + planeDepth }, BLUE);
-            }
-            for (int j = 0; j <= planeCellsZ; j++) {
-                float z = pStartZ + j * planeCellSize;
-                DrawLine3D({ pStartX, 0, z }, { pStartX + planeWidth, 0, z }, BLUE);
-            }
-
-            // Drones
-            for (int row = 0; row < planeCellsZ; row++) {
-                for (int col = 0; col < planeCellsX; col++) {
-                    Vector3 pos = {
-                        pStartX + col * planeCellSize + halfCell,
-                        innerDiameter / 2.0f,
-                        pStartZ + row * planeCellSize + halfCell
-                    };
-                    DrawSphere(pos, innerDiameter / 2.0f, RED);
-                    DrawSphereWires(pos, outerDiameter / 2.0f, 8, 12, WHITE);
-                }
-            }
-            rlPopMatrix();
-
+        DrawGrid(20, 5.0f);
+        DrawSphere(lightPos, 2.0f, YELLOW);
+        DrawMeshInstanced(cubeMesh, material, transforms, MAX_INSTANCES);
         EndMode3D();
 
-        // ── HUD text ──────────────────────────────────────────────────────
-        DrawTextEx(myFont, TextFormat("FPS: %d", GetFPS()),
-                   { 20.0f, 60.0f }, FONT_SMALL, SPACING, TEXT_COLOR);
+        DrawFPS(10, 10);
+        DrawText("Lit instanced cubes", 10, 40, 20, DARKGRAY);
+        DrawText("TAB switch mode | yellow sphere = light", 10, 65, 20, GRAY);
 
-        // ─── ImGui ───────────────────────────────────────────────────────────
         rlImGuiBegin();
-
-        if (ImGui::BeginMainMenuBar()) {
-            if (ImGui::BeginMenu("File")) {
-                if (ImGui::MenuItem("Quit")) isQuit = true;
-                ImGui::EndMenu();
-            }
-            ImGui::EndMainMenuBar();
-        }
-
-        // Side panel — pinned to right edge
-        float menuBarH   = ImGui::GetFrameHeight();
-        ImVec2 panelSize = ImVec2(600, (float)GetRenderHeight() - menuBarH);
-        ImVec2 panelPos  = ImVec2((float)GetRenderWidth() - panelSize.x, menuBarH);
-
-        ImGui::SetNextWindowPos(panelPos,   ImGuiCond_Always);
-        ImGui::SetNextWindowSize(panelSize, ImGuiCond_Once);    // Once = allows collapse
-
-        ImGuiWindowFlags panelFlags =
-            ImGuiWindowFlags_NoResize          |
-            ImGuiWindowFlags_NoMove            |
-            ImGuiWindowFlags_NoScrollbar       |
-            ImGuiWindowFlags_NoBringToFrontOnFocus;
-
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,  0.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-
-        if (ImGui::Begin("Settings", nullptr, panelFlags)) {
-
-            // ── Ground grid ───────────────────────────────────────────────
-            if (ImGui::CollapsingHeader("Ground Grid")) {
-                ImGui::DragFloat("Cell Width",  &cellWidth,  0.1f, 0.1f, 10.0f, "%.1f m");
-                ImGui::DragFloat("Cell Height", &cellHeight, 0.1f, 0.1f, 10.0f, "%.1f m");
-                ImGui::DragInt("Cells X", &gridCountX, 1, 1, 200);
-                ImGui::DragInt("Cells Z", &gridCountZ, 1, 1, 200);
-                ImGui::Text("Total: %.1f m x %.1f m", gridCountX * cellWidth, gridCountZ * cellHeight);
-            }
-
-            // ── Drone ─────────────────────────────────────────────────────
-            if (ImGui::CollapsingHeader("Drone")) {
-                ImGui::DragFloat("Inner Diameter", &innerDiameter, 0.05f, 0.1f, 10.0f, "%.2f m");
-                ImGui::DragFloat("Outer Diameter", &outerDiameter, 0.05f, 0.1f, 20.0f, "%.2f m");
-                if (outerDiameter <= innerDiameter)
-                    outerDiameter = innerDiameter + 0.1f;
-            }
-
-            // ── Display plane ─────────────────────────────────────────────
-            if (ImGui::CollapsingHeader("Display Plane")) {
-                ImGui::DragFloat("Width",          &planeWidth,    0.5f, 1.0f,   100.0f, "%.1f m");
-                ImGui::DragFloat("Depth",          &planeDepth,    0.5f, 1.0f,   100.0f, "%.1f m");
-                ImGui::DragFloat("Position X",     &planePosX,     0.5f, 0.0f, 120.0f, "%.1f m");
-                ImGui::DragFloat("Position Y",     &planePosY,     0.5f,  0.0f,  120.0f, "%.1f m");
-                ImGui::DragFloat("Position Z",     &planePosZ,     0.5f, 0.0f, 120.0f, "%.1f m");
-                ImGui::DragFloat("Rotation X",     &planeRotationX, 5.0f, 0.0f, 360.0f, "%.1f deg");
-                ImGui::DragFloat("Rotation Y",     &planeRotationY, 5.0f, 0.0f, 360.0f, "%.1f deg");
-                ImGui::DragFloat("Rotation Z",     &planeRotationZ, 5.0f, 0.0f, 360.0f, "%.1f deg");
-                ImGui::DragInt("Drone Columns",    &planeCellsX,   1, 1, 50);
-                ImGui::DragInt("Drone Rows",       &planeCellsZ,   1, 1, 50);
-                ImGui::Spacing();
-                ImGui::Text("Drones: %d total", planeCellsX * planeCellsZ);
-            }
-        }
-        ImGui::End();
-        ImGui::PopStyleVar(2);
-
+        CustomCameraDrawImGuiControls(&customCam, &camera);
         rlImGuiEnd();
+
         EndDrawing();
     }
 
-    // ─── Cleanup ─────────────────────────────────────────────────────────────
+    EnableCursor();
     rlImGuiShutdown();
-    UnloadFont(myFont);
+    rlUnloadVertexBuffer(colorVboId);
+    UnloadMaterial(material);
+    UnloadMesh(cubeMesh);
+    MemFree(transforms);
+    MemFree(colors);
     CloseWindow();
+
     return 0;
 }
